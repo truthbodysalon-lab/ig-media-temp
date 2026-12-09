@@ -16,10 +16,20 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           cutoff=$(date -u -d '2 days ago' +%Y%m%d)
-          gh api "repos/$REPO/git/matching-refs/heads/m/" --paginate --jq '.[].ref' | while read -r ref; do
+          ok=0; ng=0
+          refs=$(gh api "repos/$REPO/git/matching-refs/heads/m/" --paginate --jq '.[].ref')
+          for ref in $refs; do
             day=$(echo "$ref" | cut -d/ -f4)
             case "$day" in ([0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; (*) continue ;; esac
             if [ "$day" -lt "$cutoff" ]; then
-              gh api -X DELETE "repos/$REPO/git/${ref#refs/}" >/dev/null && echo "deleted $ref"
+              # 2026-12-09: 宛先は git/refs/heads/...（refs/ を外すと 404 になり、1本も消せていなかった）
+              if gh api -X DELETE "repos/$REPO/git/$ref" >/dev/null; then
+                echo "deleted $ref"; ok=$((ok+1))
+              else
+                echo "FAILED $ref"; ng=$((ng+1))
+              fi
             fi
           done
+          echo "deleted=$ok failed=$ng"
+          # 消せなかったものがあれば失敗にする（成功と表示されたまま溜まり続けないように）
+          [ "$ng" -eq 0 ]
